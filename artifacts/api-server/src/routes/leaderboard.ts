@@ -16,6 +16,10 @@ const leaderboardSort = [
   { key: "createdAt", column: leaderboardTable.createdAt, direction: "asc" },
 ] as const;
 
+const MAX_DATABASE_INTEGER = 2_147_483_647;
+const MAX_PLAYER_HP = 7; // Five base HP plus the two Heart Vessels in the game world.
+const DEATH_RESPAWN_FRAMES = 90;
+
 function entriesAheadOf(entry: typeof leaderboardTable.$inferSelect): SQL {
   const conditions: SQL[] = [];
   const equalPrefix: SQL[] = [];
@@ -44,14 +48,77 @@ function entriesAheadOf(entry: typeof leaderboardTable.$inferSelect): SQL {
 
 const insertSchema = z.object({
   name: z.string().min(1).max(32).trim(),
-  totalFrames: z.number().int().positive(),
-  deaths: z.number().int().min(0),
-  hollowFrames: z.number().int().positive().nullable().optional(),
-  sovereignFrames: z.number().int().positive().nullable().optional(),
-  playerHpAtHollow: z.number().int().min(0).nullable().optional(),
-  playerHpAtSovereign: z.number().int().min(0).nullable().optional(),
-  playerHpAtHunter: z.number().int().min(0).nullable().optional(),
-  hunterFrames: z.number().int().positive().nullable().optional(),
+  totalFrames: z.number().int().positive().max(MAX_DATABASE_INTEGER),
+  deaths: z.number().int().min(0).max(MAX_DATABASE_INTEGER),
+  hollowFrames: z.number().int().positive().max(MAX_DATABASE_INTEGER).nullable().optional(),
+  sovereignFrames: z.number().int().positive().max(MAX_DATABASE_INTEGER).nullable().optional(),
+  playerHpAtHollow: z.number().int().min(0).max(MAX_PLAYER_HP).nullable().optional(),
+  playerHpAtSovereign: z.number().int().min(0).max(MAX_PLAYER_HP).nullable().optional(),
+  playerHpAtHunter: z.number().int().min(0).max(MAX_PLAYER_HP).nullable().optional(),
+  hunterFrames: z.number().int().positive().max(MAX_DATABASE_INTEGER).nullable().optional(),
+}).superRefine((run, context) => {
+  // These checks reject contradictions, but client-submitted browser gameplay
+  // stats cannot prove that a run actually happened.
+  const milestones = [
+    {
+      name: "Hollow",
+      frame: run.hollowFrames,
+      frameField: "hollowFrames",
+      hp: run.playerHpAtHollow,
+      hpField: "playerHpAtHollow",
+    },
+    {
+      name: "Sovereign",
+      frame: run.sovereignFrames,
+      frameField: "sovereignFrames",
+      hp: run.playerHpAtSovereign,
+      hpField: "playerHpAtSovereign",
+    },
+    {
+      name: "Hunter",
+      frame: run.hunterFrames,
+      frameField: "hunterFrames",
+      hp: run.playerHpAtHunter,
+      hpField: "playerHpAtHunter",
+    },
+  ] as const;
+
+  let previousMilestone: { name: string; frame: number } | undefined;
+  for (const milestone of milestones) {
+    if (milestone.frame != null) {
+      if (milestone.frame > run.totalFrames) {
+        context.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: [milestone.frameField],
+          message: `${milestone.name} must occur no later than the final run time.`,
+        });
+      }
+      if (previousMilestone && milestone.frame <= previousMilestone.frame) {
+        context.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: [milestone.frameField],
+          message: `${milestone.name} must occur after ${previousMilestone.name}.`,
+        });
+      }
+      previousMilestone = { name: milestone.name, frame: milestone.frame };
+    }
+
+    if (milestone.hp != null && milestone.frame == null) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: [milestone.hpField],
+        message: `${milestone.name} HP requires its milestone time.`,
+      });
+    }
+  }
+
+  if (run.deaths > Math.floor(run.totalFrames / DEATH_RESPAWN_FRAMES)) {
+    context.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ["deaths"],
+      message: "Death count is too high for the recorded run time.",
+    });
+  }
 });
 
 router.get("/leaderboard", async (req, res) => {
@@ -75,7 +142,10 @@ router.get("/leaderboard", async (req, res) => {
 router.post("/leaderboard", async (req, res) => {
   const result = insertSchema.safeParse(req.body);
   if (!result.success) {
-    res.status(400).json({ error: "Invalid data", issues: result.error.issues });
+    res.status(400).json({
+      error: "Invalid run statistics",
+      issues: result.error.issues,
+    });
     return;
   }
   try {

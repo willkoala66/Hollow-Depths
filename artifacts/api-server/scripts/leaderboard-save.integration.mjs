@@ -79,6 +79,21 @@ async function stopApi() {
   });
 }
 
+async function countLeaderboardRows() {
+  const result = await adminPool.query(
+    `SELECT COUNT(*)::int AS count FROM ${quotedSchema}.leaderboard`,
+  );
+  return result.rows[0].count;
+}
+
+async function submitRun(origin, run) {
+  return fetch(`${origin}/api/leaderboard`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(run),
+  });
+}
+
 try {
   await adminPool.query(`CREATE SCHEMA ${quotedSchema}`);
   schemaCreated = true;
@@ -99,7 +114,7 @@ try {
   `);
   await adminPool.query(
     `INSERT INTO ${quotedSchema}.leaderboard (name, total_frames, deaths)
-     VALUES ('Ahead', 100, 0), ('Behind', 300, 0)`,
+     VALUES ('Ahead', 100000, 0), ('Behind', 300000, 0)`,
   );
 
   const scopedDatabaseUrl = new URL(process.env.DATABASE_URL);
@@ -124,20 +139,16 @@ try {
 
   const submission = {
     name: "  Test Run  ",
-    totalFrames: 200,
+    totalFrames: 200_000,
     deaths: 1,
-    hollowFrames: 45,
-    sovereignFrames: 70,
-    playerHpAtHollow: 80,
-    playerHpAtSovereign: 60,
-    playerHpAtHunter: 40,
-    hunterFrames: 90,
+    hollowFrames: 45_000,
+    sovereignFrames: 70_000,
+    playerHpAtHollow: 6,
+    playerHpAtSovereign: 5,
+    playerHpAtHunter: 4,
+    hunterFrames: 90_000,
   };
-  const saveResponse = await fetch(`${origin}/api/leaderboard`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(submission),
-  });
+  const saveResponse = await submitRun(origin, submission);
   assert.equal(saveResponse.status, 201, "a valid run should be saved");
   const savedEntry = await saveResponse.json();
   assert.deepEqual(
@@ -176,6 +187,65 @@ try {
   assert.ok(persistedEntry, "a later leaderboard read should include the saved run");
   assert.equal(persistedEntry.totalFrames, submission.totalFrames);
   assert.equal(persistedEntry.name, "Test Run");
+
+  const legacySubmission = {
+    name: "Legacy Run",
+    totalFrames: 120_000,
+    deaths: 2,
+  };
+  const legacyResponse = await submitRun(origin, legacySubmission);
+  assert.equal(
+    legacyResponse.status,
+    201,
+    "a run omitting optional milestone fields should remain accepted",
+  );
+
+  const invalidRuns = [
+    {
+      ...submission,
+      name: "Milestone After Finish",
+      hollowFrames: submission.totalFrames + 1,
+    },
+    {
+      ...submission,
+      name: "Milestones Out Of Order",
+      sovereignFrames: submission.hollowFrames - 1,
+    },
+    {
+      ...submission,
+      name: "Impossible HP",
+      playerHpAtHollow: 8,
+    },
+    {
+      ...submission,
+      name: "HP Without Milestone",
+      hollowFrames: null,
+    },
+    {
+      ...submission,
+      name: "Too Many Deaths",
+      deaths: Math.floor(submission.totalFrames / 90) + 1,
+    },
+    {
+      ...submission,
+      name: "Frames Outside Database Range",
+      totalFrames: 2_147_483_648,
+    },
+  ];
+
+  for (const invalidRun of invalidRuns) {
+    const beforeCount = await countLeaderboardRows();
+    const response = await submitRun(origin, invalidRun);
+    assert.equal(response.status, 400, `${invalidRun.name} should be rejected`);
+    const body = await response.json();
+    assert.equal(body.error, "Invalid run statistics");
+    assert.equal(
+      await countLeaderboardRows(),
+      beforeCount,
+      `${invalidRun.name} must not be persisted`,
+    );
+  }
+
   testPassed = true;
 } finally {
   try {
