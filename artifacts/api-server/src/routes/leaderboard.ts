@@ -1,9 +1,46 @@
 import { Router, type IRouter } from "express";
 import { db, leaderboardTable } from "@workspace/db";
-import { asc, desc, lt, count } from "drizzle-orm";
+import { asc, count, desc, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 
 const router: IRouter = Router();
+
+const leaderboardSort = [
+  { key: "totalFrames", column: leaderboardTable.totalFrames, direction: "asc" },
+  { key: "deaths", column: leaderboardTable.deaths, direction: "asc" },
+  { key: "playerHpAtHunter", column: leaderboardTable.playerHpAtHunter, direction: "desc" },
+  { key: "playerHpAtSovereign", column: leaderboardTable.playerHpAtSovereign, direction: "desc" },
+  { key: "playerHpAtHollow", column: leaderboardTable.playerHpAtHollow, direction: "desc" },
+  { key: "hollowFrames", column: leaderboardTable.hollowFrames, direction: "asc" },
+  { key: "sovereignFrames", column: leaderboardTable.sovereignFrames, direction: "asc" },
+  { key: "createdAt", column: leaderboardTable.createdAt, direction: "asc" },
+] as const;
+
+function entriesAheadOf(entry: typeof leaderboardTable.$inferSelect): SQL {
+  const conditions: SQL[] = [];
+  const equalPrefix: SQL[] = [];
+
+  for (const { key, column, direction } of leaderboardSort) {
+    const value = entry[key];
+    const precedes =
+      direction === "asc"
+        ? value === null
+          ? sql`${column} IS NOT NULL`
+          : sql`${column} < ${value}`
+        : value === null
+          ? undefined
+          : sql`(${column} IS NULL OR ${column} > ${value})`;
+
+    if (precedes) {
+      conditions.push(
+        sql`(${sql.join([...equalPrefix, precedes], sql` AND `)})`,
+      );
+    }
+    equalPrefix.push(sql`${column} IS NOT DISTINCT FROM ${value}`);
+  }
+
+  return sql.join(conditions, sql` OR `);
+}
 
 const insertSchema = z.object({
   name: z.string().min(1).max(32).trim(),
@@ -23,14 +60,9 @@ router.get("/leaderboard", async (req, res) => {
       .select()
       .from(leaderboardTable)
       .orderBy(
-        asc(leaderboardTable.totalFrames),
-        asc(leaderboardTable.deaths),
-        desc(leaderboardTable.playerHpAtHunter),
-        desc(leaderboardTable.playerHpAtSovereign),
-        desc(leaderboardTable.playerHpAtHollow),
-        asc(leaderboardTable.hollowFrames),
-        asc(leaderboardTable.sovereignFrames),
-        asc(leaderboardTable.createdAt),
+        ...leaderboardSort.map(({ column, direction }) =>
+          direction === "asc" ? asc(column) : desc(column),
+        ),
       )
       .limit(10);
     res.json(entries);
@@ -54,7 +86,7 @@ router.post("/leaderboard", async (req, res) => {
     const [{ rankAbove }] = await db
       .select({ rankAbove: count() })
       .from(leaderboardTable)
-      .where(lt(leaderboardTable.totalFrames, entry.totalFrames));
+      .where(entriesAheadOf(entry));
     const [{ total }] = await db
       .select({ total: count() })
       .from(leaderboardTable);
