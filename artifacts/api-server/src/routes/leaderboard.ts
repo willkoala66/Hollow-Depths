@@ -83,14 +83,13 @@ router.post("/leaderboard", async (req, res) => {
       .insert(leaderboardTable)
       .values(result.data)
       .returning();
-    const [{ rankAbove }] = await db
-      .select({ rankAbove: count() })
-      .from(leaderboardTable)
-      .where(entriesAheadOf(entry));
-    const [{ total }] = await db
-      .select({ total: count() })
+    const [{ rankAbove, total }] = await db
+      .select({
+        rankAbove: sql<number>`count(*) filter (where ${entriesAheadOf(entry)})`.mapWith(Number),
+        total: count(),
+      })
       .from(leaderboardTable);
-    res.status(201).json({ ...entry, rank: Number(rankAbove) + 1, total: Number(total) });
+    res.status(201).json({ ...entry, rank: rankAbove + 1, total: Number(total) });
   } catch (err) {
     req.log.error({ err }, "Failed to insert leaderboard entry");
     res.status(500).json({ error: "Failed to save entry" });
