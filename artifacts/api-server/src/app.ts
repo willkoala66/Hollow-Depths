@@ -30,6 +30,12 @@ for (const origin of corsAllowedOrigins) {
   }
 }
 
+if (corsAllowedOrigins.length === 0) {
+  logger.warn(
+    "CORS_ALLOWED_ORIGINS is empty; cross-origin game requests will be blocked. Same-origin requests will continue to work.",
+  );
+}
+
 app.use(
   pinoHttp({
     logger,

@@ -13,6 +13,8 @@ PostgreSQL database.
    site's exact origin, without a path. For the default GitHub Pages project
    site, this is `https://<owner>.github.io`; use your custom domain's origin
    if one is configured. Multiple origins can be comma-separated.
+   If this setting is empty, the API logs a startup warning and browsers will
+   block cross-origin requests from the game; same-origin requests still work.
 4. In the GitHub repository, open **Settings → Secrets and variables → Actions
    → Variables** and add `PUBLIC_API_URL` with the API server's HTTPS base URL,
    for example `https://api.example.com` (do not append `/api`).
