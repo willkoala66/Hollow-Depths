@@ -215,6 +215,10 @@ importers:
       node:
         specifier: runtime:24.22.3
         version: runtime:24.22.3
+      pg:
+        specifier: ^8.20.0
+        version: 8.20.0
+
       pino-pretty:
         specifier: ^13
         version: 13.1.3
