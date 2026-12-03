@@ -329,7 +329,7 @@ function performTransition(g: GameState) {
   if (newSublayer !== oldSublayer) {
     g.sublayerBannerTimer = 240;
     g.lastSublayer = newSublayer;
-    if (newSublayer === 2 && !g.hunter) {
+    if (newSublayer === 2 && !g.hunter && !g.hunterDefeated) {
       g.hunter = createHunter("sl2_pierce_shrine");
       g.hunterAppearTimer = 180;
     }
