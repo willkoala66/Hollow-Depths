@@ -32,6 +32,22 @@ test("the hunter appears on the first entry into Sublayer 2", () => {
   assert.ok(g.hunterAppearTimer > 0);
 });
 
+test("a fresh game can meet the hunter again after the previous run's defeat", () => {
+  const previousRun = createGame();
+  transitionTo(previousRun, "sl2_entry");
+  previousRun.hunterDefeated = true;
+  previousRun.hunter = null;
+
+  const freshRun = createGame();
+  assert.equal(freshRun.hunterDefeated, false);
+
+  transitionTo(freshRun, "sl2_entry");
+
+  assert.ok(freshRun.hunter);
+  assert.equal(freshRun.hunter.roomId, "sl2_pierce_shrine");
+  assert.ok(freshRun.hunterAppearTimer > 0);
+});
+
 test("the defeated hunter stays gone after leaving and re-entering Sublayer 2", () => {
   const g = createGame();
   transitionTo(g, "sl2_entry");
