@@ -725,7 +725,7 @@ export const ROOMS: Record<string, RoomDef> = {
       },
       {
         kind: "turret",
-        x: 27 * TILE,
+        x: 18 * TILE,
         y: 14 * TILE,
         hp: 3,
       },

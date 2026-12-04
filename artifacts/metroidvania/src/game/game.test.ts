@@ -3,6 +3,7 @@ import test from "node:test";
 import { TILE } from "./constants";
 import { createGame, updateGame, type GameState } from "./game";
 import { createInputState } from "./input";
+import { ROOMS } from "./world";
 
 function transitionTo(g: GameState, roomId: string) {
   g.transition = {
@@ -21,6 +22,44 @@ function transitionTo(g: GameState, roomId: string) {
   assert.equal(g.currentRoomId, roomId);
   assert.equal(g.transition, null);
 }
+
+test("entering the Abyss from Wraith's Reach leaves room to react to its turret", () => {
+  const g = createGame();
+  const entryDoor = ROOMS.reach.doors.find((door) => door.toRoom === "abyss");
+  assert.ok(entryDoor, "Wraith's Reach should have a door into the Abyss");
+  const turret = g.rooms.abyss.enemies.find((enemy) => enemy.kind === "turret");
+  assert.ok(turret, "The Abyss should keep its turret challenge");
+
+  g.currentRoomId = "reach";
+  g.transition = {
+    to: entryDoor.toRoom,
+    toX: entryDoor.toX,
+    toY: entryDoor.toY,
+    facing: entryDoor.facing,
+    progress: 0,
+    phase: "out",
+  };
+
+  // Use the normal fade and room-transition path with Wraith's Reach's real door.
+  for (let frame = 0; frame < 26; frame++) {
+    updateGame(g, createInputState());
+  }
+
+  assert.equal(g.currentRoomId, "abyss");
+  assert.equal(g.player.x, entryDoor.toX);
+  assert.equal(g.player.y, entryDoor.toY);
+  const horizontalGap = g.player.x - (turret.x + turret.w);
+  assert.ok(
+    horizontalGap >= 6 * TILE,
+    `The turret should be at least six tiles from the entry spawn, got ${horizontalGap}px`,
+  );
+
+  const hpAtEntry = g.player.hp;
+  for (let frame = 0; frame < 30; frame++) {
+    updateGame(g, createInputState());
+  }
+  assert.equal(g.player.hp, hpAtEntry, "The player should not take immediate turret contact damage");
+});
 
 test("the hunter appears on the first entry into Sublayer 2", () => {
   const g = createGame();
